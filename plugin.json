@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "freellmapi-mcp",
+  "version": "1.0.0",
+  "description": "Akses mudah ke FreeLLMAPI untuk embeddings, TTS, STT, image generation, dan web search. Semua tools sudah ter-integrasi sebagai tool native AI agen.",
+  "author": { "name": "Ulul Azmi" },
+  "license": "MIT",
+  "keywords": ["embeddings", "tts", "stt", "image-generation", "search", "freellmapi"]
+}

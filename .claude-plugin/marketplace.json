@@ -1,0 +1,11 @@
+{
+  "name": "freellmapi-agent-plugins",
+  "owner": { "name": "Ulul Azmi" },
+  "plugins": [
+    {
+      "name": "freellmapi-mcp",
+      "source": "./",
+      "description": "Akses mudah ke FreeLLMAPI untuk embeddings, TTS, STT, image generation, dan web search. Semua tools sudah ter-integrasi sebagai tool native AI agen."
+    }
+  ]
+}

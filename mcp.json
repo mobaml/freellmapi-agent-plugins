@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "freellmapi": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server/index.js"],
+      "cwd": "${PLUGIN_ROOT}/server",
+      "env": {
+        "FREELLMAPI_BASE_URL": "http://127.0.0.1:31415",
+        "FREELLMAPI_API_KEY": "freellmapi-c826075c0e31f4b07f5494dfb082587120e9398caa2190ce"
+      }
+    }
+  }
+}

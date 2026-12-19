@@ -1,0 +1,7 @@
+{
+  "name": "freellmapi-mcp",
+  "version": "1.0.0",
+  "description": "Akses mudah ke FreeLLMAPI untuk embeddings, TTS, STT, image generation, dan web search. Semua tools sudah ter-integrasi sebagai tool native AI agen.",
+  "author": { "name": "Ulul Azmi" },
+  "license": "MIT"
+}
