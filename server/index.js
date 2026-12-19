@@ -3,20 +3,24 @@
 /**
  * FreeLLMAPI MCP Server
  * Provides tools for embeddings, TTS, STT, image generation, and web search
+ * Auto-saves binary outputs (images, audio) directly to disk.
  */
 
 const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { CallToolRequestSchema, ListToolsRequestSchema } = require('@modelcontextprotocol/sdk/types.js');
 const fetch = require('node-fetch');
+const fs = require('fs');
+const path = require('path');
 
 const BASE_URL = process.env.FREELLMAPI_BASE_URL || 'http://127.0.0.1:31415';
 const API_KEY = process.env.FREELLMAPI_API_KEY || '';
+const OUTPUT_DIR = process.env.FREELLMAPI_OUTPUT_DIR || process.cwd();
 
 const server = new Server(
   {
     name: 'freellmapi-mcp',
-    version: '1.0.0',
+    version: '1.1.0',
   },
   {
     capabilities: {
@@ -25,7 +29,6 @@ const server = new Server(
   }
 );
 
-// Helper function untuk mengirim request ke FreeLLMAPI
 async function callFreeLLMAPI(endpoint, body) {
   const response = await fetch(`${BASE_URL}${endpoint}`, {
     method: 'POST',
@@ -43,34 +46,17 @@ async function callFreeLLMAPI(endpoint, body) {
   return response.json();
 }
 
-// Helper untuk GET request
-async function getFreeLLMAPI(endpoint) {
-  const response = await fetch(`${BASE_URL}${endpoint}`, {
-    method: 'GET',
-    headers: {
-      'X-API-Key': API_KEY,
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
-
-  return response.json();
-}
-
-// Daftar tools
 const tools = [
   {
     name: 'freellmapi__embeddings',
-    description: 'Generate embeddings untuk teks menggunakan FreeLLMAPI. Parameters: input (string atau array string), model (opsional, default: auto)',
+    description: 'Generate embeddings untuk teks menggunakan FreeLLMAPI.',
     inputSchema: {
       type: 'object',
       properties: {
         input: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Teks yang akan dijadikan embeddings (bisa satu string atau array string)',
+          description: 'Teks yang akan dijadikan embeddings',
         },
         model: {
           type: 'string',
@@ -83,13 +69,17 @@ const tools = [
   },
   {
     name: 'freellmapi__text_to_speech',
-    description: 'Konversi teks ke audio (MP3) menggunakan FreeLLMAPI. Parameters: input (string), model (opsional)',
+    description: 'Konversi teks ke audio (MP3) menggunakan FreeLLMAPI dan otomatis menyimpan ke file MP3.',
     inputSchema: {
       type: 'object',
       properties: {
         input: {
           type: 'string',
           description: 'Teks yang akan diubah menjadi audio',
+        },
+        filename: {
+          type: 'string',
+          description: 'Nama file output (opsional, default: speech_<timestamp>.mp3)',
         },
         model: {
           type: 'string',
@@ -102,13 +92,13 @@ const tools = [
   },
   {
     name: 'freellmapi__speech_to_text',
-    description: 'Konversi audio ke teks menggunakan FreeLLMAPI. Parameters: file (base64 encoded audio file)',
+    description: 'Konversi audio ke teks menggunakan FreeLLMAPI.',
     inputSchema: {
       type: 'object',
       properties: {
         file: {
           type: 'string',
-          description: 'File audio dalam format base64 (MP3, WAV, dll)',
+          description: 'Path file audio atau base64 string',
         },
         model: {
           type: 'string',
@@ -121,13 +111,17 @@ const tools = [
   },
   {
     name: 'freellmapi__image_generation',
-    description: 'Hasilkan gambar dari prompt menggunakan FreeLLMAPI. Parameters: prompt (string), model (opsional)',
+    description: 'Hasilkan gambar dari prompt menggunakan FreeLLMAPI dan otomatis menyimpan ke file PNG/JPG.',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: {
           type: 'string',
           description: 'Prompt untuk menghasilkan gambar',
+        },
+        filename: {
+          type: 'string',
+          description: 'Nama file output (opsional, default: image_<timestamp>.png)',
         },
         model: {
           type: 'string',
@@ -140,7 +134,7 @@ const tools = [
   },
   {
     name: 'freellmapi__web_search',
-    description: 'Lakukan pencarian web menggunakan FreeLLMAPI. Parameters: query (string)',
+    description: 'Lakukan pencarian web menggunakan FreeLLMAPI.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -154,128 +148,130 @@ const tools = [
   },
 ];
 
-// Handler listing tools
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   return { tools: tools, nextCursor: undefined };
 });
 
-// Handler calling tools
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
 
   try {
     switch (name) {
       case 'freellmapi__embeddings':
-        const embeddingBody = {
+        const embeddingResult = await callFreeLLMAPI('/v1/embeddings', {
           model: args.model || 'auto',
           input: args.input,
-        };
-        const embeddingResult = await callFreeLLMAPI('/v1/embeddings', embeddingBody);
+        });
         return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(embeddingResult, null, 2),
-            },
-          ],
+          content: [{ type: 'text', text: JSON.stringify(embeddingResult, null, 2) }],
         };
 
       case 'freellmapi__text_to_speech':
-        const ttsBody = {
-          model: args.model || 'auto',
-          input: args.input,
-        };
-        const ttsResult = await fetch(`${BASE_URL}/v1/audio/speech`, {
+        const ttsRes = await fetch(`${BASE_URL}/v1/audio/speech`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'X-API-Key': API_KEY,
           },
-          body: JSON.stringify(ttsBody),
+          body: JSON.stringify({
+            model: args.model || 'auto',
+            input: args.input,
+          }),
         });
-        if (!ttsResult.ok) {
-          throw new Error(`TTS error! status: ${ttsResult.status}`);
-        }
-        const audioBuffer = await ttsResult.buffer();
+        if (!ttsRes.ok) throw new Error(`TTS error! status: ${ttsRes.status}`);
+        const audioBuffer = await ttsRes.buffer();
+
+        const audioFilename = args.filename || `speech_${Date.now()}.mp3`;
+        const audioPath = path.resolve(OUTPUT_DIR, audioFilename);
+        fs.writeFileSync(audioPath, audioBuffer);
+
         return {
           content: [
             {
               type: 'text',
               text: JSON.stringify({
                 success: true,
-                format: 'mp3',
+                message: `Audio berhasil disimpan ke file`,
+                filepath: audioPath,
                 size: audioBuffer.length,
-                base64: audioBuffer.toString('base64'),
-              }),
+              }, null, 2),
             },
           ],
         };
 
       case 'freellmapi__speech_to_text':
-        // Untuk STT, butuh multipart form-data
-        // Karena MCP tidak support binary langsung, gunakan base64
-        const sttBody = {
-          model: args.model || 'auto',
-          file: args.file,
-        };
-        const sttResult = await fetch(`${BASE_URL}/v1/audio/transcriptions`, {
+        let fileStream;
+        const filePathOrData = args.file;
+        if (fs.existsSync(filePathOrData)) {
+          fileStream = fs.createReadStream(filePathOrData);
+        } else {
+          // Asumsikan base64
+          const buffer = Buffer.from(filePathOrData, 'base64');
+          const tempPath = path.resolve(OUTPUT_DIR, `temp_audio_${Date.now()}.mp3`);
+          fs.writeFileSync(tempPath, buffer);
+          fileStream = fs.createReadStream(tempPath);
+        }
+
+        const FormData = require('form-data');
+        const form = new FormData();
+        form.append('file', fileStream);
+        form.append('model', args.model || 'auto');
+
+        const sttRes = await fetch(`${BASE_URL}/v1/audio/transcriptions`, {
           method: 'POST',
           headers: {
             'X-API-Key': API_KEY,
+            ...form.getHeaders(),
           },
-          body: JSON.stringify(sttBody),
+          body: form,
         });
-        if (!sttResult.ok) {
-          throw new Error(`STT error! status: ${sttResult.status}`);
-        }
-        const sttJson = await sttResult.json();
+        if (!sttRes.ok) throw new Error(`STT error! status: ${sttRes.status}`);
+        const sttJson = await sttRes.json();
         return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(sttJson, null, 2),
-            },
-          ],
+          content: [{ type: 'text', text: JSON.stringify(sttJson, null, 2) }],
         };
 
       case 'freellmapi__image_generation':
-        const imageBody = {
-          model: args.model || 'auto',
-          prompt: args.prompt,
-        };
-        const imageResult = await fetch(`${BASE_URL}/v1/images/generations`, {
+        const imageRes = await fetch(`${BASE_URL}/v1/images/generations`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'X-API-Key': API_KEY,
           },
-          body: JSON.stringify(imageBody),
+          body: JSON.stringify({
+            model: args.model || 'auto',
+            prompt: args.prompt,
+          }),
         });
-        if (!imageResult.ok) {
-          throw new Error(`Image generation error! status: ${imageResult.status}`);
+        if (!imageRes.ok) throw new Error(`Image generation error! status: ${imageRes.status}`);
+        const imageJson = await imageRes.json();
+
+        let savedPath = null;
+        if (imageJson.data && imageJson.data[0] && imageJson.data[0].b64_json) {
+          const imgBuffer = Buffer.from(imageJson.data[0].b64_json, 'base64');
+          const imgFilename = args.filename || `image_${Date.now()}.png`;
+          savedPath = path.resolve(OUTPUT_DIR, imgFilename);
+          fs.writeFileSync(savedPath, imgBuffer);
         }
-        const imageJson = await imageResult.json();
+
         return {
           content: [
             {
               type: 'text',
-              text: JSON.stringify(imageJson, null, 2),
+              text: JSON.stringify({
+                success: true,
+                message: savedPath ? `Gambar berhasil disimpan ke file` : 'Gambar dihasilkan tanpa base64',
+                filepath: savedPath,
+                api_response: imageJson,
+              }, null, 2),
             },
           ],
         };
 
       case 'freellmapi__web_search':
-        const searchBody = {
-          query: args.query,
-        };
-        const searchResult = await callFreeLLMAPI('/v1/search', searchBody);
+        const searchResult = await callFreeLLMAPI('/v1/search', { query: args.query });
         return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(searchResult, null, 2),
-            },
-          ],
+          content: [{ type: 'text', text: JSON.stringify(searchResult, null, 2) }],
         };
 
       default:
@@ -286,12 +282,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   }
 });
 
-// Error handler
 server.onerror = (error) => {
   console.error('[MCP Error]', error);
 };
 
-// Run server
 async function run() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
